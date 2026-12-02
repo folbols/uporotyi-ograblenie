@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Симулятор Ограбления: МАКСИМАЛЬНАЯ УПОРОТОСТЬ</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d0d0d;
+    color: #33ff66;
+    font-family: "Comic Sans MS", "Segoe UI", sans-serif;
+    display: flex; justify-content: center;
+    padding: 20px;
+    min-height: 100vh;
+  }
+  #game {
+    width: 100%; max-width: 720px;
+    background: #111;
+    border: 4px dashed #ff00cc;
+    border-radius: 12px;
+    padding: 20px;
+  }
+  h1 {
+    color: #ff00cc;
+    text-align: center;
+    font-size: 22px;
+    text-shadow: 2px 2px 0 #00ffcc;
+    animation: trus 0.3s infinite alternate;
+  }
+  @keyframes trus { from { transform: rotate(-1deg) } to { transform: rotate(1deg) } }
+  #stats {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin: 14px 0; font-size: 14px;
+  }
+  .stat {
+    background: #1a1a2e; border: 2px solid #00ffcc;
+    padding: 4px 10px; border-radius: 20px;
+  }
+  #log {
+    background: #000; border: 2px solid #333;
+    height: 300px; overflow-y: auto;
+    padding: 10px; font-size: 15px; line-height: 1.5;
+    margin-bottom: 14px;
+  }
+  .event { color: #ffff00; }
+  .fail { color: #ff3355; }
+  .good { color: #00ffcc; }
+  .loot { color: #ff99ff; font-weight: bold; }
+  #actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    background: #1a1a2e; color: #33ff66;
+    border: 2px solid #33ff66; border-radius: 8px;
+    padding: 10px 14px; font-family: inherit; font-size: 14px;
+    cursor: pointer; transition: all 0.1s;
+  }
+  button:hover { background: #33ff66; color: #000; transform: scale(1.05) rotate(-1deg); }
+  button:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
+  #ending {
+    display: none; text-align: center; font-size: 20px;
+    padding: 30px; color: #ff00cc;
+  }
+  .blink { animation: blink 0.5s infinite; }
+  @keyframes blink { 50% { opacity: 0 } }
+</style>
+</head>
+<body>
+<div id="game">
+  <h1>💰 СИМУЛЯТОР ОГРАБЛЕНИЯ 💰<br><small>(максимально упоротая версия)</small></h1>
+  <div id="stats"></div>
+  <div id="log"></div>
+  <div id="actions"></div>
+  <div id="ending"></div>
+</div>
+<script>
+const logEl = document.getElementById('log');
+const statsEl = document.getElementById('stats');
+const actionsEl = document.getElementById('actions');
+const endingEl = document.getElementById('ending');
+
+const state = {
+  смелость: 10,
+  тупость: 5,
+  розыск: 0,
+  деньги: 50,
+  маска: 'бумажная маска с дыркой для рта',
+  лут: [],
+  день: 1,
+  в_тюрьме: false,
+  сбежал: false,
+  хомяк: null
+};
+
+const ЛУТ = [
+  'носк бабушки (правый, но бабушка уверена что левый)',
+  'банка огурцов образца 1997 года',
+  'такCи из пельменей (еда? игрушка? никто не знает)',
+  'диск с сериалом «Солдаты» 3 сезон',
+  'протухший багет (для устрашения)',
+  'кот. просто кот',
+  'утюг, который до сих пор греет',
+  'пылесос «Ракета-9»',
+  'кружка с надписью «Лучший грабитель» (ирония)',
+  'карта памяти с непонятным фото',
+  'собачий свисток (работает на людей)',
+  'абонемент в солярий на 2007 год',
+  'ёлочная игрушка в виде полицейского',
+  'мандарин, от которого пахнет свободой',
+  'будильник, звонящий только в полнолуние',
+  'торт (не спрашивай какой)',
+  'гантеля на 2 кг (для интерьера)',
+  'аквариум с одной грустной рыбкой'
+];
+
+const СЛУЧАЙНОЕ = [
+  'Ты споткнулся о собственный шнурок и сделал сальто. Прохожие аплодируют. +1 к смелости.',
+  'Мимо проехал полицейский и выкрикнул «Красиво!» и уехал. Розыск не вырос.',
+  'Ты вспомнил, что забыл выключить утюг. Дома. Которого нет. Паника!',
+  'Голубь посмотрел на тебя с осуждением. Ты почувствовал себя хуже.',
+  'Незнакомая бабушка дала тебе пирожок «за то что худенький». Жизнь хороша.',
+  'Ты нашёл на асфальте 5 рублей. Богатство!',
+  'Мимо шёл мужик в такой же маске. Вы покивали друг другу как коллеги.',
+  'Ты чихнул так громко, что сработала сигнализация в трёх домах. Розыск +2.',
+  'Тебе позвонила мама. Ты притворился что это не ты. Розыск не изменился, но совесть слегка.',
+  'Ты наступил на лего. Босиком. Крик слышали 3 района. Розыск +3.'
+];
+
+function log(text, cls) {
+  const div = document.createElement('div');
+  if (cls) div.className = cls;
+  div.innerHTML = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function rnd(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+function updateStats() {
+  statsEl.innerHTML = `
+    <div class="stat">📅 День ${state.день}</div>
+    <div class="stat">😤 Смелость ${state.смелость}</div>
+    <div class="stat">🤪 Тупость ${state.тупость}</div>
+    <div class="stat">🚔 Розыск ${state.розыск}/100</div>
+    <div class="stat">💰 Деньги ${state.деньги}₽</div>
+    <div class="stat">🎭 Маска: ${state.маска}</div>
+    <div class="stat">🎒 Лут: ${state.лут.length} шт</div>
+  `;
+}
+
+function renderActions(list) {
+  actionsEl.innerHTML = '';
+  list.forEach(a => {
+    const b = document.createElement('button');
+    b.textContent = a[0];
+    b.onclick = a[1];
+    actionsEl.appendChild(b);
+  });
+}
+
+function основнойЭкран() {
+  if (state.в_тюрьме || state.сбежал) return;
+  updateStats();
+  renderActions([
+    ['🏪 Ограбить ларёк', ограбитьЛарёк],
+    ['👵 Обчистить бабушку (рискованно морально)', ограбитьБабушку],
+    ['🏦 Ограбить БАНК (большой мозг)', ограбитьБанк],
+    ['🕵️ Продать лут перекупу', продатьЛут],
+    ['🕳️ Прятаться день (снизить розыск)', прятаться],
+    ['✈️ Свалить в Мексику', свалитьВМексику]
+  ]);
+}
+
+function случайноСобытие() {
+  if (Math.random() < 0.4) {
+    const e = rand(СЛУЧАЙНОЕ);
+    log('🎲 ' + e, 'event');
+    if (e.includes('смелости')) state.смелость++;
+    if (e.includes('Розыск +2')) state.розыск += 2;
+    if (e.includes('Розыск +3')) state.розыск += 3;
+    if (e.includes('5 рублей')) state.деньги += 5;
+  }
+}
+
+function естьЛиПолиция() {
+  return state.розыск >= 40 && Math.random() < state.розыск / 120;
+}
+
+function полиция(контекст) {
+  const реакции = [
+    'Полиция приехала, но перепутала адрес и ограбила соседний ларёк сама.',
+    'Полиция приехала, сделала фото с тобой «для памяти» и уехала.',
+    'Полиция приехала, но её отвлёк проезжающий кот. Уехала за котом.',
+    'Полиция приехала, попросила автограф и забыла, зачем приехала.',
+    'Полиция приехала. Серьёзно. Без шуток. С дубинкой.'
+  ];
+  if (Math.random() < 0.75) {
+    log('🚨 ' + rand(реакции.slice(0, 4)), 'good');
+  } else {
+    log('🚔 ' + реакции[4], 'fail');
+    if (Math.random() < 0.5) {
+      log('💀 Тебя поймали! Тюрьма. Конец игры.', 'fail');
+      конец('Ты сидишь в тюрьме и рассказываешь сокамерникам про украденный носок бабушки. Тебе не верят. GAME OVER 🧦');
+    } else {
+      state.розыск = Math.min(100, state.розыск + 15);
+      state.смелость = Math.max(0, state.смелость - 3);
+      log('😅 Ты убежал, но задел качелей и улетел в кусты. Розыск +15, смелость -3.', 'event');
+    }
+  }
+}
+
+function ограбитьЛарёк() {
+  log(`🏪 День ${state.день}: Ты в маске «${state.маска}» подходишь к ларьку.`, 'event');
+  const шанс = 50 + state.смелость * 2 - state.тупость;
+  if (rnd(1, 100) <= шанс) {
+    const добыча = rnd(100, 800);
+    state.деньги += добыча;
+    log(`✅ Ларёк пал! Ты вынес ${добыча}₽ и жвачку «Turbo» (съел по дороге).`, 'good');
+    state.розыск += rnd(3, 10);
+  } else {
+    log('❌ Продавщица кинула в тебя тетрапаком кефира. Метко. Ты ретируешься.', 'fail');
+    state.тупость += 2;
+    state.розыск += rnd(1, 5);
+  }
+  завершениеХода();
+}
+
+function ограбитьБабушку() {
+  log('👵 Ты подходишь к бабушке с злодейским лицом.', 'event');
+  if (Math.random() < 0.3) {
+    log('👵 Бабушка СНАЧАЛА тебя накормила пирожками, а ПОТОМ ограбила тебя сама. Как.', 'fail');
+    state.деньги = Math.max(0, state.деньги - rnd(50, 300));
+    state.тупость += 3;
+  } else if (Math.random() < 0.6) {
+    const предмет = rand(ЛУТ);
+    state.лут.push(предмет);
+    log(`✅ Бабушка отдала: <span class="loot">${предмет}</span> и пожелала удачи. Ты плакал.`, 'good');
+    state.смелость += 1;
+  } else {
+    log('❌ Бабушка оказалась мастером спорта по дзюдо. Ты теперь уважаешь пенсионеров.', 'fail');
+    state.смелость = Math.max(0, state.смелость - 2);
+    state.розыск += 5;
+  }
+  завершениеХода();
+}
+
+function ограбитьБанк() {
+  log('🏦 Ты заходишь в банк с жёстким лицом и кричишь «ЭТО ОГРАБЛЕНИЕ!»', 'event');
+  if (state.смелость < 8) {
+    log('❌ Голос сорвался на писк. Охранник посмеялся и попросил уйти.', 'fail');
+    state.тупость += 2;
+    завершениеХода();
+    return;
+  }
+  const р = Math.random();
+  if (р < 0.35) {
+    const добыча = rnd(5000, 25000);
+    state.деньги += добыча;
+    state.розыск += rnd(20, 40);
+    log(`✅💰 ТЫ ОГРАБИЛ БАНК! ${добыча}₽! Тебе даже никто не поверил!`, 'good');
+  } else if (р < 0.6) {
+    const предмет = rand(ЛУТ);
+    state.лут.push(предмет);
+    log(`🤨 В банке не оказалось денег (кризис), но ты взял <span class="loot">${предмет}</span> со стойки.`, 'event');
+    state.розыск += 15;
+  } else {
+    log('❌ Ты закричал «ЭТО ОГРАБЛЕНИЕ», но это оказался не банк, а МФЦ. Тебя записали в очередь. Ты 47-й.', 'fail');
+    state.тупость += 5;
+    state.розыск += 5;
+  }
+  завершениеХода();
+}
+
+function продатьЛут() {
+  if (state.лут.length === 0) {
+    log('🤷 У тебя нет лута. Перекуп посмотрел на тебя с жалостью.', 'event');
+    завершениеХода();
+    return;
+  }
+  const предмет = state.лут.pop();
+  const цена = rnd(1, 2000);
+  state.деньги += цена;
+  log(`💱 Перекуп купил <span class="loot">${предмет}</span> за ${цена}₽ ${цена < 50 ? '«и то потому что жалко тебя»' : '«да ты глитчи, братан»'}.`, 'good');
+  завершениеХода();
+}
+
+function прятаться() {
+  const снижение = rnd(5, 20);
+  state.розыск = Math.max(0, state.розыск - снижение);
+  log(`🕳️ Ты день сидел в шкафу с хомяком ${state.хомяк || '(пока без хомяка)'}. Розыск -${снижение}. Хомяк осуждает.`, 'good');
+  if (Math.random() < 0.2) {
+    state.хомяк = 'Хома-грабитель';
+    log('🐹 В шкафу обнаружен хомяк. Ты назвал его Хома-грабитель. Теперь он в банде.', 'event');
+  }
+  завершениеХода();
+}
+
+function свалитьВМексику() {
+  if (state.деньги >= 10000) {
+    state.сбежал = true;
+    log('✈️ Ты покупаешь билет в Мексику и улетаете в закат!', 'good');
+    конец(`Ты в Мексике! Денег: ${state.деньги}₽, лута: ${state.лут.length} шт, тупости: ${state.тупость}.<br><br>🇲🇽 ПОБЕДА! Ты легендарный упоротый грабитель! 🌮`);
+  } else {
+    log('❌ Билет в Мексику стоит 10000₽. У тебя ' + state.деньги + '₽. Кассирша посмеялась.', 'fail');
+    завершениеХода();
+  }
+}
+
+function завершениеХода() {
+  state.день++;
+  случайноСобытие();
+  if (естьЛиПолиция()) полиция();
+  if (!state.в_тюрьме && !state.сбежал) {
+    основнойЭкран();
+    if (state.розыск >= 100) {
+      log('🚨🚨 РОЗЫСК 100! Спецназ уже стучит в дверь… 🚨🚨', 'fail');
+      конец('Тебя окружил спецназ, ОМОН, МЧС и один очень злой кот. GAME OVER 🚔');
+    }
+  }
+}
+
+function конец(текст) {
+  actionsEl.innerHTML = '';
+  endingEl.style.display = 'block';
+  endingEl.innerHTML = `<div class="blink">💀</div><p>${текст}</p><br><button onclick="location.reload()">🔁 Ещё раз (не учишься)</button>`;
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+log('🎭 Ты — начинающий грабитель с бумажной маской и большими планами.', 'event');
+log('🎯 Цель: накопить 10 000₽ и свалить в Мексику. Или сидеть. Как пойдёт.', 'event');
+log('⚠️ Если розыск дойдёт до 100 — тебе конец. Всё как в жизни.', 'fail');
+основнойЭкран();
+</script>
+</body>
+</html>
