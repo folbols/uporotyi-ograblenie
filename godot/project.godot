@@ -2,8 +2,8 @@ config_version=5
 
 [application]
 
-config/name="Taiga Base: TexGen"
-run/main_scene="res://scenes/gallery.tscn"
+config/name="Taiga Base"
+run/main_scene="res://scenes/chars.tscn"
 config/features=PackedStringArray("4.2")
 
 [rendering]
